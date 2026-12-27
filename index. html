@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>我们的时光</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#fff8f4;color:#4a3b36;padding-bottom:80px}
+  header{padding:28px 18px 18px;text-align:center;background:linear-gradient(160deg,#ffe9e0,#fff8f4)}
+  h1{font-size:22px;margin:0 0 8px;letter-spacing:1px}
+  #days{font-size:14px;color:#b57a68;margin:0}
+  .actions{display:flex;gap:10px;padding:14px 18px}
+  .btn{flex:1;text-align:center;padding:12px 0;border-radius:12px;background:#f0a58f;color:#fff;font-size:15px;border:none;cursor:pointer;font-family:inherit;font-weight:500}
+  .btn.light{background:#fff;color:#b57a68;border:1px solid #f0cfc4}
+  .btn:active{opacity:.8}
+  .gallery{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;padding:0 18px}
+  .gallery img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;display:block;background:#f6e7e1}
+  .empty{grid-column:1/-1;text-align:center;color:#c3a79d;font-size:14px;padding:20px 0}
+  .notes{padding:18px}
+  .notes h2{font-size:16px;margin:0 0 12px;color:#8a6254}
+  .note{background:#fff;border-radius:12px;padding:12px 14px;margin-bottom:10px;box-shadow:0 1px 4px rgba(180,120,100,.12)}
+  .note .date{font-size:12px;color:#c3a79d;margin-bottom:4px}
+  .note .text{font-size:15px;line-height:1.6;white-space:pre-wrap}
+  footer{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;padding:12px 18px;background:#fff8f4;border-top:1px solid #f3e2db}
+  .viewer{position:fixed;inset:0;background:rgba(40,25,20,.92);display:flex;align-items:center;justify-content:center;z-index:99;padding:16px}
+  .viewer-inner{max-width:100%;max-height:100%;display:flex;flex-direction:column;align-items:center;gap:12px}
+  .viewer img{max-width:100%;max-height:65vh;border-radius:12px}
+  #viewerNote{color:#fff;font-size:14px;margin:0;text-align:center}
+  .viewer-actions{display:flex;gap:10px}
+  .viewer-actions button{padding:9px 16px;border-radius:10px;border:none;font-size:14px;background:#f0a58f;color:#fff}
+  .viewer-actions button.ghost{background:rgba(255,255,255,.15);color:#fff}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">我们的时光</h1>
+  <p id="days">加载中…</p >
+</header>
+<main>
+  <div class="actions">
+    <label class="btn">添加照片
+      <input type="file" id="fileInput" accept="image/*" multiple hidden>
+    </label>
+    <button class="btn light" id="addNoteBtn">写回忆</button>
+  </div>
+  <section class="gallery" id="gallery"></section>
+  <section class="notes">
+    <h2>回忆</h2>
+    <div id="notes"></div>
+  </section>
+</main>
+<footer>
+  <button class="btn light" id="exportBtn">导出备份</button>
+  <label class="btn light">导入备份
+    <input type="file" id="importInput" accept="application/json,.json" hidden>
+  </label>
+</footer>
+<div class="viewer hidden" id="viewer">
+  <div class="viewer-inner">
+    < img id="viewerImg" alt="">
+    <p id="viewerNote"></p >
+    <div class="viewer-actions">
+      <button id="editNoteBtn">备注</button>
+      <button id="deleteBtn" class="ghost">删除</button>
+      <button id="closeBtn" class="ghost">关闭</button>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+'use strict';
+var DB_NAME='ourYearDB';
+var db=null,photos=[],notes=[],startDate='';
+function openDB(){
+  return new Promise(function(res,rej){
+    var r=indexedDB.open(DB_NAME,1);
+    r.onupgradeneeded=function(){
+      var d=r.result;
+      if(!d.objectStoreNames.contains('photos')) d.createObjectStore('photos',{keyPath:'id'});
+      if(!d.objectStoreNames.contains('meta')) d.createObjectStore('meta',{keyPath:'k'});
+    };
+    r.onsuccess=function(){res(r.result);};
+    r.onerror=function(){rej(r.error);};
+  });
+}
+function dbAll(store){
+  return new Promise(function(res,rej){
+    var req=db.transaction(store,'readonly').objectStore(store).getAll();
+    req.onsuccess=function(){res(req.result||[]);};
+    req.onerror=function(){rej(req.error);};
+  });
+}
+function dbGet(store,key){
+  return new Promise(function(res,rej){
+    var req=db.transaction(store,'readonly').objectStore(store).get(key);
+    req.onsuccess=function(){res(req.result||null);};
+    req.onerror=function(){rej(req.error);};
+  });
+}
+function dbPut(store,val){
+  return new Promise(function(res,rej){
+    var t=db.transaction(store,'readwrite');
+    t.objectStore(store).put(val);
+    t.oncomplete=function(){res();};
+    t.onerror=function(){rej(t.error);};
+  });
+}
+function dbDel(store,key){
+  return new Promise(function(res,rej){
+    var t=db.transaction(store,'readwrite');
+    t.objectStore(store).delete(key);
+    t.oncomplete=function(){res();};
+    t.onerror=function(){rej(t.error);};
+  });
+}
+function readFile(file){
+  return new Promise(function(res,rej){
+    var fr=new FileReader();
+    fr.onload=function(){res(fr.result);};
+    fr.onerror=function(){rej(fr.error);};
+    fr
